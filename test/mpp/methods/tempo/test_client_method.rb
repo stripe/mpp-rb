@@ -61,7 +61,7 @@ class TestTempoExpectedRecipients < Minitest::Test
 
   def test_expected_recipients_case_insensitive
     method = make_method(expected_recipients: [ALLOWED.downcase])
-    challenge = make_challenge(recipient: ALLOWED.upcase)
+    challenge = make_challenge(recipient: "0x#{ALLOWED.delete_prefix("0x").upcase}")
 
     err = assert_raises(Exception) { method.create_credential(challenge) }
     refute_match(/Unexpected recipient/, err.message)
@@ -145,6 +145,130 @@ class TestTempoExpectedRecipients < Minitest::Test
     return 0 if value.nil? || value == ""
 
     value.unpack1("H*").to_i(16)
+  end
+end
+
+class TestTempoTransferEncoding < Minitest::Test
+  RECIPIENT = TestTempoExpectedRecipients::ALLOWED
+  CURRENCY = Mpp::Methods::Tempo::Defaults::PATH_USD
+  MEMO = "0x#{"ab" * 32}"
+
+  def setup
+    @account = Struct.new(:address, :type) do
+      def sign_hash(_digest)
+        "\x33" * 64 + "\x1b"
+      end
+    end.new(RECIPIENT, "local")
+    @method = Mpp::Methods::Tempo::TempoMethod.new(account: @account)
+  end
+
+  def test_rejects_abi_word_injection_before_rpc_or_signing
+    attacker = "a" * 40
+    injected_recipient = "0x#{attacker.rjust(64, "0")}#{(10**12).to_s(16).rjust(64, "0")}"
+    challenge = make_challenge(recipient: injected_recipient, amount: "1")
+
+    Mpp::Methods::Tempo::Rpc.stub(:get_tx_params, ->(*) { flunk "RPC must not be called" }) do
+      error = assert_raises(ArgumentError) { @method.create_credential(challenge) }
+      assert_equal "recipient must be a 20-byte hex address", error.message
+    end
+  end
+
+  def test_both_encoders_reject_malformed_recipient
+    [nil, "0xabcd", "0x#{"a" * 41}", "0x#{"g" * 40}", "0X#{"a" * 40}"].each do |recipient|
+      assert_raises(ArgumentError) { @method.send(:encode_transfer, recipient, 1) }
+      assert_raises(ArgumentError) { @method.send(:encode_transfer_with_memo, recipient, 1, MEMO) }
+    end
+  end
+
+  def test_both_encoders_reject_non_uint256_amounts
+    [-1, 1 << 256].each do |amount|
+      assert_raises(ArgumentError) { @method.send(:encode_transfer, RECIPIENT, amount) }
+      assert_raises(ArgumentError) { @method.send(:encode_transfer_with_memo, RECIPIENT, amount, MEMO) }
+    end
+  end
+
+  def test_memo_must_be_exactly_32_hex_bytes
+    ["0x#{"ab" * 31}", "0x#{"ab" * 33}", "0x#{"zz" * 32}", nil].each do |memo|
+      assert_raises(ArgumentError) { @method.send(:encode_transfer_with_memo, RECIPIENT, 1, memo) }
+    end
+  end
+
+  def test_rejects_malformed_currency_before_rpc_or_signing
+    challenge = make_challenge(recipient: RECIPIENT, amount: "1", currency: "0xabc")
+
+    Mpp::Methods::Tempo::Rpc.stub(:get_tx_params, ->(*) { flunk "RPC must not be called" }) do
+      error = assert_raises(ArgumentError) { @method.create_credential(challenge) }
+      assert_equal "currency must be a 20-byte hex address", error.message
+    end
+  end
+
+  def test_calldata_submitted_for_signing_matches_challenge
+    challenge = make_challenge(recipient: RECIPIENT, amount: "1234567")
+    submitted_data = nil
+    sign = lambda do |**kwargs|
+      submitted_data = kwargs.fetch(:transfer_data)
+      ["0xsigned", 4217]
+    end
+
+    credential = Mpp::Methods::Tempo::Rpc.stub(:get_tx_params, [4217, 0, 1]) do
+      Mpp::Methods::Tempo::Rpc.stub(:estimate_gas, 21_000) do
+        Mpp::Methods::Tempo::Transaction.stub(:build_signed_transfer, sign) do
+          @method.create_credential(challenge)
+        end
+      end
+    end
+
+    assert_equal "0xsigned", credential.payload.fetch("signature")
+    assert_equal 202, submitted_data.length
+    assert_equal "95777d59", submitted_data[2, 8]
+    assert_equal RECIPIENT.downcase.delete_prefix("0x"), submitted_data[10, 64][-40, 40]
+    assert_equal Integer(challenge.request.fetch("amount")), submitted_data[74, 64].to_i(16)
+  end
+
+  def test_signed_credential_matches_challenge_recipient_and_amount
+    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+
+    account = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
+    method = Mpp::Methods::Tempo::TempoMethod.new(account: account)
+    challenge = make_challenge(recipient: RECIPIENT, amount: "1234567")
+
+    credential = Mpp::Methods::Tempo::Rpc.stub(:get_tx_params, [4217, 0, 1]) do
+      Mpp::Methods::Tempo::Rpc.stub(:estimate_gas, 21_000) do
+        method.create_credential(challenge)
+      end
+    end
+
+    raw_tx = credential.payload.fetch("signature")
+    decoded = RLP.decode([raw_tx.delete_prefix("0x")].pack("H*")[1..])
+    call = decoded[4].fetch(0)
+    calldata = call[2].unpack1("H*")
+
+    assert_equal CURRENCY.delete_prefix("0x"), call[0].unpack1("H*")
+    assert_equal 200, calldata.length
+    assert_equal "95777d59", calldata[0, 8]
+    assert_equal RECIPIENT.downcase.delete_prefix("0x"), calldata[8, 64][-40, 40]
+    assert_equal Integer(challenge.request.fetch("amount")), calldata[72, 64].to_i(16)
+    assert_equal 65, decoded[13].bytesize
+  end
+
+  private
+
+  def eth_and_rlp_available?
+    require "eth"
+    require "rlp"
+    true
+  rescue LoadError
+    false
+  end
+
+  def make_challenge(recipient:, amount:, currency: CURRENCY)
+    Mpp::Challenge.new(
+      id: "challenge-123",
+      method: "tempo",
+      intent: "charge",
+      request: {"amount" => amount, "currency" => currency, "recipient" => recipient},
+      realm: "test.example.com"
+    )
   end
 end
 
