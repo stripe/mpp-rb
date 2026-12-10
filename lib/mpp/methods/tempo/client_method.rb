@@ -190,6 +190,9 @@ module Mpp
           memo: nil, rpc_url: nil, expected_chain_id: nil,
           awaiting_fee_payer: false)
           raise ArgumentError, "No account configured" unless @account
+          unless currency.is_a?(String) && Defaults::ADDRESS_PATTERN.match?(currency)
+            raise ArgumentError, "currency must be a 20-byte hex address"
+          end
 
           resolved_rpc = rpc_url || @rpc_url
 
@@ -248,22 +251,35 @@ module Mpp
 
         def encode_transfer(to, amount)
           selector = "a9059cbb"
-          to_padded = to.delete_prefix("0x").downcase.rjust(64, "0")
-          amount_padded = amount.to_s(16).rjust(64, "0")
-          "0x#{selector}#{to_padded}#{amount_padded}"
+          data = "0x#{selector}#{transfer_arguments(to, amount)}"
+          raise TransactionError, "Invalid transfer calldata length" unless data.length == 138
+
+          data
         end
 
         def encode_transfer_with_memo(to, amount, memo)
           selector = "95777d59"
-          to_padded = to.delete_prefix("0x").downcase.rjust(64, "0")
-          amount_padded = amount.to_s(16).rjust(64, "0")
-          memo_clean = memo.delete_prefix("0x")
-          unless memo_clean.length == 64
-            raise ArgumentError,
-              "memo must be exactly 32 bytes (64 hex chars), got #{memo_clean.length}"
+          unless memo.is_a?(String) && /\A(?:0x)?[0-9a-fA-F]{64}\z/.match?(memo)
+            raise ArgumentError, "memo must be exactly 32 bytes (64 hex chars)"
           end
 
-          "0x#{selector}#{to_padded}#{amount_padded}#{memo_clean.downcase}"
+          data = "0x#{selector}#{transfer_arguments(to, amount)}#{memo.delete_prefix("0x").downcase}"
+          raise TransactionError, "Invalid transfer calldata length" unless data.length == 202
+
+          data
+        end
+
+        def transfer_arguments(to, amount)
+          unless to.is_a?(String) && Defaults::ADDRESS_PATTERN.match?(to)
+            raise ArgumentError, "recipient must be a 20-byte hex address"
+          end
+          unless amount.is_a?(Integer) && amount >= 0 && amount < (1 << 256)
+            raise ArgumentError, "amount must be a uint256"
+          end
+
+          to_padded = to.delete_prefix("0x").downcase.rjust(64, "0")
+          amount_padded = amount.to_s(16).rjust(64, "0")
+          "#{to_padded}#{amount_padded}"
         end
       end
 
