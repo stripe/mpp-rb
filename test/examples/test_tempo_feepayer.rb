@@ -58,7 +58,7 @@ class TestTempoFeepayerExample < Minitest::Test
         when "eth_sendRawTransaction"
           {status: 200, body: {jsonrpc: "2.0", result: tx_hash, id: 1}.to_json}
         when "eth_getTransactionReceipt"
-          {status: 200, body: {jsonrpc: "2.0", result: receipt_for(memo), id: 1}.to_json}
+          {status: 200, body: {jsonrpc: "2.0", result: receipt_for(memo).merge("transactionHash" => tx_hash), id: 1}.to_json}
         else
           {status: 500, body: {error: "unexpected #{body["method"]}"}.to_json}
         end

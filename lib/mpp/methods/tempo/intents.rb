@@ -249,20 +249,24 @@ module Mpp
           tx_hash = T.let(nil, T.nilable(String))
           begin
             tx_hash = Rpc.call(rpc_url, "eth_sendRawTransaction", [raw_tx])
-          rescue => e
+          rescue => broadcast_error
             # An RPC error does not prove the transaction was rejected: the
             # node may have included it before its reply failed. Keep the
             # reservation for uncertain outcomes so retries only check the
             # receipt and never submit the signed transaction again.
-            definitely_failed = transaction_submission_definitely_failed?(e)
+            definitely_failed = transaction_submission_definitely_failed?(broadcast_error)
             begin
               receipt_data = fetch_transaction_receipt(rpc_url, reserved_tx_hash,
                 attempts: definitely_failed ? 1 : MAX_RECEIPT_RETRY_ATTEMPTS)
-            rescue Mpp::TransactionPendingError
-              raise unless definitely_failed
+            rescue Mpp::TransactionPendingError => pending
+              raise pending, cause: broadcast_error unless definitely_failed
 
               @store.delete(store_key)
-              raise Mpp::VerificationError, "Transaction submission failed: #{e.message}"
+              raise Mpp::VerificationError, "Transaction submission failed: #{broadcast_error.message}",
+                cause: broadcast_error
+            rescue
+              raise Mpp::TransactionPendingError, "Transaction receipt lookup failed; retry verification later",
+                cause: broadcast_error
             end
 
             verify_transaction_receipt!(receipt_data, request, credential: credential,
@@ -326,9 +330,9 @@ module Mpp
           receipt_data
         end
 
-        def verify_transaction_receipt!(receipt_data, request, credential:, expected_hash: nil)
-          if expected_hash && receipt_data["transactionHash"] &&
-              normalize_tx_hash(receipt_data["transactionHash"]) != normalize_tx_hash(expected_hash)
+        def verify_transaction_receipt!(receipt_data, request, credential:, expected_hash:)
+          receipt_hash = receipt_data["transactionHash"]
+          unless receipt_hash.is_a?(String) && normalize_tx_hash(receipt_hash) == normalize_tx_hash(expected_hash)
             raise Mpp::VerificationError, "Transaction receipt hash does not match submitted transaction"
           end
           raise Mpp::VerificationError, "Transaction reverted" unless receipt_data["status"] == "0x1"

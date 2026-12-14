@@ -561,7 +561,7 @@ class TestTempoCurrencyOffers < Minitest::Test
         broadcast = params.first
         TX_HASH
       when "eth_getTransactionReceipt"
-        {"status" => "0x1", "from" => payer_account.address, "logs" => [log]}
+        {"status" => "0x1", "from" => payer_account.address, "logs" => [log], "transactionHash" => TX_HASH}
       else flunk "unexpected RPC #{rpc_method}"
       end
     end

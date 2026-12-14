@@ -197,7 +197,7 @@ class TestTempoChargeIntent < Minitest::Test
       server_id: REALM,
       challenge_id: challenge_id
     )
-    receipt_data = receipt([transfer_log(memo: memo)])
+    receipt_data = receipt([transfer_log(memo: memo)]).merge("transactionHash" => tx_hash)
     store = Mpp::MemoryStore.new
     intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test", store: store)
     credential = transaction_credential(raw_tx, challenge_id: challenge_id)
@@ -240,7 +240,7 @@ class TestTempoChargeIntent < Minitest::Test
       server_id: REALM,
       challenge_id: challenge_id
     )
-    receipt_data = receipt([transfer_log(memo: memo)])
+    receipt_data = receipt([transfer_log(memo: memo)]).merge("transactionHash" => tx_hash)
     intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test")
     credential = transaction_credential(raw_tx, challenge_id: challenge_id)
 
@@ -309,7 +309,7 @@ class TestTempoChargeIntent < Minitest::Test
       server_id: REALM,
       challenge_id: challenge_id
     )
-    receipt_data = receipt([transfer_log(memo: memo)])
+    receipt_data = receipt([transfer_log(memo: memo)]).merge("transactionHash" => tx_hash)
     store = Mpp::MemoryStore.new
     intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test", store: store)
     credential = transaction_credential(raw_tx, challenge_id: challenge_id)
@@ -352,7 +352,7 @@ class TestTempoChargeIntent < Minitest::Test
       server_id: REALM,
       challenge_id: challenge_id
     )
-    receipt_data = receipt([transfer_log(memo: memo)])
+    receipt_data = receipt([transfer_log(memo: memo)]).merge("transactionHash" => chain_hash)
     store = Mpp::MemoryStore.new
     intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test", store: store)
     credential = transaction_credential(raw_tx, challenge_id: challenge_id)
@@ -493,6 +493,48 @@ class TestTempoChargeIntent < Minitest::Test
     assert_equal Mpp::Methods::Tempo::TRANSACTION_VERIFIED, store.get("mpp:charge:#{tx_hash}")
   end
 
+  def test_sponsored_transaction_recovers_using_the_final_cosigned_hash
+    raw_tx = signed_transaction(awaiting_fee_payer: true)
+    sponsor = Mpp::Methods::Tempo::Account.from_key("0x#{"22" * 32}")
+    payer = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
+    Mpp::Methods::Tempo.tempo(
+      intents: {"charge" => @intent}, fee_payer: sponsor,
+      fee_payer_allowed_fee_tokens: [CURRENCY], fee_token: CURRENCY
+    )
+    request = request_hash.merge("methodDetails" => {"feePayer" => true, "chainId" => CHAIN_ID})
+    credential = transaction_credential(raw_tx, challenge_id: "challenge-123")
+    final_hash = nil
+    calls = []
+
+    Mpp::Methods::Tempo::Rpc.stub(:call, ->(_rpc_url, method, params) {
+      calls << method
+      case method
+      when "tempo_simulateV1"
+        {"blocks" => [{"calls" => [{"status" => "0x1"}]}]}
+      when "eth_sendRawTransaction"
+        final_tx = params.fetch(0)
+        assert final_tx.start_with?("0x76")
+        final_hash = raw_transaction_hash(final_tx)
+        refute_equal raw_transaction_hash(raw_tx), final_hash
+        raise "Broadcast reply unavailable"
+      when "eth_getTransactionReceipt"
+        assert_equal [final_hash], params
+        receipt([transfer_log(memo: bound_memo, from: payer.address)]).merge(
+          "from" => payer.address, "transactionHash" => final_hash
+        )
+      else
+        flunk "unexpected RPC method: #{method}"
+      end
+    }) do
+      result = @intent.verify(credential, request)
+      assert_equal final_hash, result.reference
+      error = assert_raises(Mpp::VerificationError) { @intent.verify(credential, request) }
+      assert_match(/Transaction hash already used/, error.message)
+    end
+
+    assert_equal %w[tempo_simulateV1 eth_sendRawTransaction eth_getTransactionReceipt], calls
+  end
+
   def test_transaction_credential_keeps_reservation_when_unrecognized_rpc_error_has_no_receipt
     raw_tx = "0xabcdef1234567890"
     tx_hash = raw_transaction_hash(raw_tx)
@@ -516,7 +558,8 @@ class TestTempoChargeIntent < Minitest::Test
       end
     }) do
       intent.stub(:sleep, ->(*_) {}) do
-        assert_raises(Mpp::TransactionPendingError) { intent.verify(credential, request_hash) }
+        error = assert_raises(Mpp::TransactionPendingError) { intent.verify(credential, request_hash) }
+        assert_equal "Broadcast reply unavailable", error.cause.message
       end
       assert_equal Mpp::Methods::Tempo::TRANSACTION_PENDING, store.get("mpp:charge:#{tx_hash}")
 
@@ -528,33 +571,37 @@ class TestTempoChargeIntent < Minitest::Test
     assert_equal Mpp::Methods::Tempo::TRANSACTION_VERIFIED, store.get("mpp:charge:#{tx_hash}")
   end
 
-  def test_transaction_credential_rejects_mismatched_receipt_after_rpc_error
+  def test_transaction_credential_rejects_receipt_without_matching_hash_after_rpc_error
     raw_tx = "0xabcdef1234567890"
     tx_hash = raw_transaction_hash(raw_tx)
-    memo = Mpp::Methods::Tempo::Attribution.encode(server_id: REALM, challenge_id: "challenge-123")
-    receipt_data = receipt([transfer_log(memo: memo)]).merge("transactionHash" => "0x#{"12" * 32}")
-    store = Mpp::MemoryStore.new
-    intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test", store: store)
     credential = transaction_credential(raw_tx, challenge_id: "challenge-123")
-    calls = []
 
-    Mpp::Methods::Tempo::Rpc.stub(:call, ->(_rpc_url, method, _params) {
-      calls << method
-      case method
-      when "eth_sendRawTransaction"
-        raise "Broadcast reply unavailable"
-      when "eth_getTransactionReceipt"
-        receipt_data
-      else
-        raise "unexpected RPC method: #{method}"
+    [{}, {"transactionHash" => "0x#{"12" * 32}"}].each do |hash_field|
+      receipt_data = receipt([transfer_log(memo: bound_memo)]).merge(hash_field)
+      store = Mpp::MemoryStore.new
+      intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test", store: store)
+      calls = []
+      Mpp::Methods::Tempo::Rpc.stub(:call, ->(_rpc_url, method, _params) {
+        calls << method
+        case method
+        when "eth_sendRawTransaction"
+          raise "Broadcast reply unavailable"
+        when "eth_getTransactionReceipt"
+          receipt_data
+        else
+          flunk "unexpected RPC method: #{method}"
+        end
+      }) do
+        # Neither the initial recovery nor a retry may settle an unrelated receipt.
+        2.times do
+          error = assert_raises(Mpp::VerificationError) { intent.verify(credential, request_hash) }
+          assert_match(/receipt hash does not match/, error.message)
+        end
       end
-    }) do
-      error = assert_raises(Mpp::VerificationError) { intent.verify(credential, request_hash) }
-      assert_match(/receipt hash does not match/, error.message)
-    end
 
-    assert_equal 1, calls.count("eth_sendRawTransaction")
-    assert_equal Mpp::Methods::Tempo::TRANSACTION_PENDING, store.get("mpp:charge:#{tx_hash}")
+      assert_equal %w[eth_sendRawTransaction eth_getTransactionReceipt eth_getTransactionReceipt], calls
+      assert_equal Mpp::Methods::Tempo::TRANSACTION_PENDING, store.get("mpp:charge:#{tx_hash}")
+    end
   end
 
   def test_transaction_credential_keeps_reservation_when_receipt_lookup_fails
@@ -564,6 +611,8 @@ class TestTempoChargeIntent < Minitest::Test
     intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test", store: store)
     credential = transaction_credential(raw_tx, challenge_id: "challenge-123")
     calls = []
+    receipt_data = receipt([transfer_log(memo: bound_memo)]).merge("transactionHash" => tx_hash)
+    receipt_available = false
 
     Mpp::Methods::Tempo::Rpc.stub(:call, ->(_rpc_url, method, _params) {
       calls << method
@@ -571,18 +620,25 @@ class TestTempoChargeIntent < Minitest::Test
       when "eth_sendRawTransaction"
         raise "Broadcast reply unavailable"
       when "eth_getTransactionReceipt"
-        raise "Receipt lookup unavailable"
+        raise "Receipt lookup unavailable" unless receipt_available
+
+        receipt_data
       else
         raise "unexpected RPC method: #{method}"
       end
     }) do
-      error = assert_raises(RuntimeError) { intent.verify(credential, request_hash) }
-      assert_match(/Receipt lookup unavailable/, error.message)
+      error = assert_raises(Mpp::TransactionPendingError) { intent.verify(credential, request_hash) }
+      assert_match(/receipt lookup failed/, error.message)
+      assert_equal "Broadcast reply unavailable", error.cause.message
+      assert_equal Mpp::Methods::Tempo::TRANSACTION_PENDING, store.get("mpp:charge:#{tx_hash}")
+
+      receipt_available = true
+      assert_equal tx_hash, intent.verify(credential, request_hash).reference
     end
 
     assert_equal 1, calls.count("eth_sendRawTransaction")
-    assert_equal 1, calls.count("eth_getTransactionReceipt")
-    assert_equal Mpp::Methods::Tempo::TRANSACTION_PENDING, store.get("mpp:charge:#{tx_hash}")
+    assert_equal 2, calls.count("eth_getTransactionReceipt")
+    assert_equal Mpp::Methods::Tempo::TRANSACTION_VERIFIED, store.get("mpp:charge:#{tx_hash}")
   end
 
   def test_transaction_credential_releases_reservation_on_definitive_broadcast_failure
@@ -593,7 +649,7 @@ class TestTempoChargeIntent < Minitest::Test
       server_id: REALM,
       challenge_id: challenge_id
     )
-    receipt_data = receipt([transfer_log(memo: memo)])
+    receipt_data = receipt([transfer_log(memo: memo)]).merge("transactionHash" => tx_hash)
     store = Mpp::MemoryStore.new
     intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test", store: store)
     credential = transaction_credential(raw_tx, challenge_id: challenge_id)
@@ -644,7 +700,7 @@ class TestTempoChargeIntent < Minitest::Test
       server_id: REALM,
       challenge_id: challenge_id
     )
-    receipt_data = receipt([transfer_log(memo: memo)])
+    receipt_data = receipt([transfer_log(memo: memo)]).merge("transactionHash" => chain_hash)
     store = Mpp::MemoryStore.new
     intent = Mpp::Methods::Tempo::ChargeIntent.new(rpc_url: "https://rpc.example.test", store: store)
     credential = transaction_credential(raw_tx, challenge_id: challenge_id)
@@ -847,7 +903,7 @@ class TestTempoChargeIntent < Minitest::Test
     raw_tx = "0xabcdef"
     tx_hash = raw_transaction_hash(raw_tx)
     credential = transaction_credential(raw_tx, challenge_id: "challenge-123", source: did_pkh(CHAIN_ID, SENDER))
-    receipt_data = receipt([transfer_log(memo: bound_memo)]).merge("from" => RELAYER)
+    receipt_data = receipt([transfer_log(memo: bound_memo)]).merge("from" => RELAYER, "transactionHash" => tx_hash)
     rpc = Minitest::Mock.new
     rpc.expect(:call, tx_hash, [@intent.rpc_url, "eth_sendRawTransaction", [raw_tx]])
     rpc.expect(:call, receipt_data, [@intent.rpc_url, "eth_getTransactionReceipt", [tx_hash]])
@@ -861,7 +917,7 @@ class TestTempoChargeIntent < Minitest::Test
     raw_tx = "0xabcdef"
     tx_hash = raw_transaction_hash(raw_tx)
     credential = transaction_credential(raw_tx, challenge_id: "challenge-123", source: did_pkh(CHAIN_ID, SOURCE_ADDR))
-    receipt_data = receipt([transfer_log(memo: bound_memo)])
+    receipt_data = receipt([transfer_log(memo: bound_memo)]).merge("transactionHash" => tx_hash)
     rpc = Minitest::Mock.new
     rpc.expect(:call, tx_hash, [@intent.rpc_url, "eth_sendRawTransaction", [raw_tx]])
     rpc.expect(:call, receipt_data, [@intent.rpc_url, "eth_getTransactionReceipt", [tx_hash]])
