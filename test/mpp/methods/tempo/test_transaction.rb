@@ -16,10 +16,10 @@ class TestTempoTransaction < Minitest::Test
   REALM = "api.example.com"
   CHALLENGE_ID = "challenge-123"
 
-  def test_build_signed_transfer_requires_eth_and_rlp
+  def test_build_signed_transfer_requires_rlp
     original_require = Kernel.method(:require)
     Kernel.stub(:require, lambda { |name|
-      raise LoadError, "cannot load such file -- #{name}" if %w[eth rlp].include?(name)
+      raise LoadError, "cannot load such file -- #{name}" if name == "rlp"
 
       original_require.call(name)
     }) do
@@ -37,12 +37,12 @@ class TestTempoTransaction < Minitest::Test
         )
       end
 
-      assert_includes error.message, "eth gem"
+      assert_includes error.message, "rlp gem"
     end
   end
 
   def test_signed_transfer_places_sender_signature_in_final_envelope
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx, chain_id = Mpp::Methods::Tempo::Transaction.build_signed_transfer(
       account: FakeAccount.new(ACCOUNT, "\x11" * 64 + "\x1b"),
@@ -67,7 +67,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_awaiting_fee_payer_builds_decodable_0x78_envelope
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx, = Mpp::Methods::Tempo::Transaction.build_signed_transfer(
       account: FakeAccount.new(ACCOUNT, "\x22" * 64 + "\x1c"),
@@ -122,7 +122,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_cosigns_awaiting_fee_payer_envelope
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     payer = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
     fee_payer = Mpp::Methods::Tempo::Account.from_key("0x#{"22" * 32}")
@@ -150,7 +150,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_with_access_list
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     payer = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
     fee_payer = Mpp::Methods::Tempo::Account.from_key("0x#{"22" * 32}")
@@ -169,7 +169,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_above_gas_policy
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx = build_fee_payer_envelope(gas_limit: 2_000_001)
     intent = configured_fee_payer_intent
@@ -182,7 +182,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_above_fee_policy
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx = build_fee_payer_envelope(max_fee_per_gas: 100_000_000_001)
     intent = configured_fee_payer_intent
@@ -195,7 +195,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_above_priority_fee_policy
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx = build_fee_payer_envelope(
       max_priority_fee_per_gas: 50_000_000_001,
@@ -211,7 +211,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_above_validity_window
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx = build_fee_payer_envelope(valid_before: Time.now.to_i + (15 * 60) + 1)
     intent = configured_fee_payer_intent
@@ -224,7 +224,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_with_extra_call
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     payment_call = Mpp::Methods::Tempo::Transaction::Call.new(to: CURRENCY, value: 0, data: transfer_data)
     raw_tx = build_fee_payer_envelope(calls: [payment_call, payment_call])
@@ -238,7 +238,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_with_padded_calldata
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     padded_data = transfer_with_memo_data + ("01" * 2400)
     padded_call = Mpp::Methods::Tempo::Transaction::Call.new(to: CURRENCY, value: 0, data: padded_data)
@@ -253,7 +253,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_cosigns_fee_payer_envelope_with_challenge_bound_memo
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx = build_fee_payer_envelope(
       calls: [Mpp::Methods::Tempo::Transaction::Call.new(to: CURRENCY, value: 0, data: transfer_with_memo_data)]
@@ -274,7 +274,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_tempo_authorization_list
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     payer = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
     fee_payer = Mpp::Methods::Tempo::Account.from_key("0x#{"22" * 32}")
@@ -308,7 +308,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_key_authorization
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     payer = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
     fee_payer = Mpp::Methods::Tempo::Account.from_key("0x#{"22" * 32}")
@@ -342,7 +342,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_with_plain_transfer
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx = build_fee_payer_envelope
     intent = configured_fee_payer_intent
@@ -361,7 +361,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_with_wrong_challenge_memo
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     memo = Mpp::Methods::Tempo::Attribution.encode(
       server_id: REALM,
@@ -392,7 +392,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_fee_payer_envelope_with_wrong_chain_id
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     raw_tx = build_fee_payer_envelope(
       chain_id: 4217,
@@ -414,7 +414,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_rejects_non_allowlisted_fee_token
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     payer = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
     fee_payer = Mpp::Methods::Tempo::Account.from_key("0x#{"22" * 32}")
@@ -444,7 +444,7 @@ class TestTempoTransaction < Minitest::Test
   end
 
   def test_charge_intent_default_allowlist_rejects_non_default_fee_token
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     payer = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
     fee_payer = Mpp::Methods::Tempo::Account.from_key("0x#{"22" * 32}")
@@ -473,7 +473,7 @@ class TestTempoTransaction < Minitest::Test
   # `from`, the sponsor fields the node needs (feeToken, feePayerSignature), the
   # payment calls, the expiring nonceKey, the validity window, and validation off.
   def test_cosign_returns_simulate_payload_with_sponsor_abi
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     _intent, payload, payer = cosign_fixture
     tx_request = payload.dig("blockStateCalls", 0, "calls", 0)
@@ -497,7 +497,7 @@ class TestTempoTransaction < Minitest::Test
   # A reverting simulation must block the broadcast so we never pay gas for a
   # failing transaction.
   def test_simulate_before_broadcast_rejects_revert
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     intent, payload = cosign_fixture
     revert = {"blocks" => [{"calls" => [{"status" => "0x0", "error" => {"message" => "execution reverted"}}]}]}
@@ -516,7 +516,7 @@ class TestTempoTransaction < Minitest::Test
 
   # A successful simulation must let the broadcast proceed.
   def test_simulate_before_broadcast_accepts_success
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     intent, payload = cosign_fixture
     success = {"blocks" => [{"calls" => [{"status" => "0x1"}]}]}
@@ -528,7 +528,7 @@ class TestTempoTransaction < Minitest::Test
 
   # If the simulation RPC itself errors, fail closed.
   def test_simulate_before_broadcast_fails_closed_on_rpc_error
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     intent, payload = cosign_fixture
 
@@ -651,13 +651,6 @@ class TestTempoTransaction < Minitest::Test
 
   def pack_hex(value)
     [value.delete_prefix("0x")].pack("H*")
-  end
-
-  def eth_and_rlp_available?
-    require "eth"
-    rlp_available?
-  rescue LoadError
-    false
   end
 
   def rlp_available?

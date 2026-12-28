@@ -19,10 +19,10 @@ Gem::Specification.new do |spec|
   spec.add_dependency "keccak", "~> 1.3"
   spec.add_dependency "sorbet-runtime"
 
-  # keccak is Ethereum Keccak-256 (not SHA3-256) for Tempo attribution memos.
+  # keccak is Ethereum Keccak-256 (not SHA3-256).
   # Optional deps are autoloaded:
   #   async, async-http  — client + Tempo RPC
-  #   eth                — Tempo account signing, EIP-3009 recovery
+  #   rbsecp256k1        — Tempo account signing, EIP-3009 and proof signer recovery
   #   rlp                — fee payer envelope
 
   spec.metadata["rubygems_mfa_required"] = "true"

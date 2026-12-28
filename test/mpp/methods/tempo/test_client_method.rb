@@ -100,7 +100,7 @@ class TestTempoExpectedRecipients < Minitest::Test
   end
 
   def test_awaiting_fee_payer_caps_gas_price_to_policy
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     method = Mpp::Methods::Tempo::TempoMethod.new(account: stub_account)
     Mpp::Methods::Tempo::Rpc.stub(:get_tx_params, [42_431, 0, 60_000_000_000]) do
@@ -124,8 +124,7 @@ class TestTempoExpectedRecipients < Minitest::Test
     end
   end
 
-  def eth_and_rlp_available?
-    require "eth"
+  def rlp_available?
     require "rlp"
     true
   rescue LoadError
@@ -226,7 +225,7 @@ class TestTempoTransferEncoding < Minitest::Test
   end
 
   def test_signed_credential_matches_challenge_recipient_and_amount
-    skip "eth/rlp gems not available" unless eth_and_rlp_available?
+    skip "rlp gem not available" unless rlp_available?
 
     account = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
     method = Mpp::Methods::Tempo::TempoMethod.new(account: account)
@@ -253,8 +252,7 @@ class TestTempoTransferEncoding < Minitest::Test
 
   private
 
-  def eth_and_rlp_available?
-    require "eth"
+  def rlp_available?
     require "rlp"
     true
   rescue LoadError

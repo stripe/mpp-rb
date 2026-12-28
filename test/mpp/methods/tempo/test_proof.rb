@@ -17,15 +17,6 @@ class TestTempoProof < Minitest::Test
   CHALLENGE_ID = "ch_test_123"
   REALM = "api.example.com"
 
-  def setup
-    @eth_available = begin
-      require "eth"
-      true
-    rescue LoadError
-      false
-    end
-  end
-
   def account(key)
     Mpp::Methods::Tempo::Account.from_key(key)
   end
@@ -45,8 +36,6 @@ class TestTempoProof < Minitest::Test
   # (Proof.conformance.test.ts). If this drifts, mpp-rb has silently stopped
   # interoperating with the other SDKs.
   def test_signing_hash_matches_cross_sdk_vector
-    skip "eth gem not available" unless @eth_available
-
     hash = Proof.signing_hash(
       chain_id: 42431,
       account: "0x1a642f0E3c3aF545E7AcBD38b07251B3990914F1",
@@ -61,8 +50,6 @@ class TestTempoProof < Minitest::Test
   # A signature over the old v2 digest (domain version "2", no account field)
   # must not verify under v3. mppx pins the same negative case.
   def test_rejects_legacy_v2_proof
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     legacy_domain = Proof.keccak256(
       Proof.abi_encode(
@@ -94,8 +81,6 @@ class TestTempoProof < Minitest::Test
   # The signature commits to one payer, so it cannot be presented as a proof
   # for a different account.
   def test_proof_does_not_transfer_to_another_account
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     other = account(KEY_B)
     sig = Proof.sign(account: acct, chain_id: CHAIN_ID, challenge_id: CHALLENGE_ID, realm: REALM)
@@ -129,8 +114,6 @@ class TestTempoProof < Minitest::Test
   # --- sign / verify round trip ---
 
   def test_sign_verify_round_trip
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     sig = Proof.sign(account: acct, chain_id: CHAIN_ID, challenge_id: CHALLENGE_ID, realm: REALM)
 
@@ -146,8 +129,6 @@ class TestTempoProof < Minitest::Test
   # --- realm binding ---
 
   def test_verify_rejects_realm_mismatch
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     sig = Proof.sign(account: acct, chain_id: CHAIN_ID, challenge_id: CHALLENGE_ID, realm: REALM)
 
@@ -163,8 +144,6 @@ class TestTempoProof < Minitest::Test
   # --- wallet binding ---
 
   def test_verify_rejects_wrong_address
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     other = account(KEY_B)
     sig = Proof.sign(account: acct, chain_id: CHAIN_ID, challenge_id: CHALLENGE_ID, realm: REALM)
@@ -181,8 +160,6 @@ class TestTempoProof < Minitest::Test
   # --- challenge id binding ---
 
   def test_verify_rejects_challenge_id_mismatch
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     sig = Proof.sign(account: acct, chain_id: CHAIN_ID, challenge_id: CHALLENGE_ID, realm: REALM)
 
@@ -198,8 +175,6 @@ class TestTempoProof < Minitest::Test
   # --- chain id binding ---
 
   def test_verify_rejects_chain_id_mismatch
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     sig = Proof.sign(account: acct, chain_id: CHAIN_ID, challenge_id: CHALLENGE_ID, realm: REALM)
 
@@ -215,8 +190,6 @@ class TestTempoProof < Minitest::Test
   # --- uint256 encoding (domain chainId) regression ---
 
   def test_uint256_handles_values_above_64_bits
-    skip "eth gem not available" unless @eth_available
-
     # A chain id larger than 2**64 must not silently truncate; sign/verify must round-trip.
     big_chain = (1 << 200) + 7
     acct = account(KEY_A)
@@ -245,8 +218,6 @@ class TestTempoProof < Minitest::Test
   end
 
   def test_server_verify_proof_round_trip
-    skip "eth gem not available" unless @eth_available
-
     intent = Mpp::Methods::Tempo::ChargeIntent.new
     credential = server_proof_credential(realm: REALM, signed_realm: REALM)
 
@@ -255,8 +226,6 @@ class TestTempoProof < Minitest::Test
   end
 
   def test_server_verify_proof_rejects_realm_mismatch
-    skip "eth gem not available" unless @eth_available
-
     intent = Mpp::Methods::Tempo::ChargeIntent.new
     # Signed for a different realm than the challenge echo claims.
     credential = server_proof_credential(realm: REALM, signed_realm: "evil.example.com")
@@ -268,8 +237,6 @@ class TestTempoProof < Minitest::Test
   end
 
   def test_server_verify_proof_rejects_nonzero_amount
-    skip "eth gem not available" unless @eth_available
-
     intent = Mpp::Methods::Tempo::ChargeIntent.new
     credential = server_proof_credential(realm: REALM, signed_realm: REALM)
 
@@ -282,8 +249,6 @@ class TestTempoProof < Minitest::Test
   # --- end-to-end through the client method (proves realm wiring) ---
 
   def test_client_create_credential_proof_mode_binds_realm
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     method = Mpp::Methods::Tempo::TempoMethod.new(account: acct, chain_id: CHAIN_ID)
 
@@ -320,8 +285,6 @@ class TestTempoProof < Minitest::Test
   end
 
   def test_automatically_signs_zero_amount_proofs_without_rpc
-    skip "eth gem not available" unless @eth_available
-
     acct = account(KEY_A)
     [nil, :pull, :push, :proof].each do |mode|
       [4217, 42431, 12345].each do |chain_id|
@@ -340,8 +303,6 @@ class TestTempoProof < Minitest::Test
   end
 
   def test_automatic_proof_preserves_chain_pin
-    skip "eth gem not available" unless @eth_available
-
     method = Mpp::Methods::Tempo::TempoMethod.new(account: account(KEY_A), chain_id: 4217)
     credential = method.create_credential(automatic_challenge(amount: "0", chain_id: nil))
     assert_equal 4217, Proof.parse_source(credential.source)[:chain_id]
@@ -353,8 +314,6 @@ class TestTempoProof < Minitest::Test
   end
 
   def test_automatic_proof_requires_chain_id
-    skip "eth gem not available" unless @eth_available
-
     method = Mpp::Methods::Tempo::TempoMethod.new(account: account(KEY_A))
     assert_raises(ArgumentError) do
       method.create_credential(automatic_challenge(amount: "0", chain_id: nil))
@@ -363,8 +322,6 @@ class TestTempoProof < Minitest::Test
   end
 
   def test_positive_amount_still_builds_transaction
-    skip "eth gem not available" unless @eth_available
-
     method = Mpp::Methods::Tempo::TempoMethod.new(account: account(KEY_A), chain_id: 4217)
     method.stub(:build_tempo_transfer, ["0x1234", 4217]) do
       credential = method.create_credential(automatic_challenge(amount: "1", chain_id: 4217))
@@ -373,8 +330,6 @@ class TestTempoProof < Minitest::Test
   end
 
   def test_transport_automatically_completes_zero_amount_challenge
-    skip "eth gem not available" unless @eth_available
-
     method = Mpp::Methods::Tempo::TempoMethod.new(account: account(KEY_A))
     challenge = automatic_challenge(amount: "0", chain_id: 4217)
     captured = nil

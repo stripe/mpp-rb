@@ -10,4 +10,4 @@ gem "mpp-rb", path: "../.."
 
 # Optional: EIP-3009 recovery when settling an EVM payment.
 # Needs Homebrew autotools: `brew install autoconf automake libtool`
-# gem "eth"
+# gem "rbsecp256k1"

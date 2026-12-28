@@ -467,7 +467,6 @@ class TestTempoCurrencyOffers < Minitest::Test
   end
 
   def test_sponsored_validation_makes_no_rpc_calls_and_checks_configured_fee_token
-    require "eth"
     require "rlp"
 
     intent = Mpp::Methods::Tempo::ChargeIntent.new
@@ -533,7 +532,6 @@ class TestTempoCurrencyOffers < Minitest::Test
   end
 
   def assert_sponsored_charge(chain_id:, currency:, funded:, expected_fee_token:)
-    require "eth"
     require "rlp"
 
     intent = Mpp::Methods::Tempo::ChargeIntent.new
@@ -582,7 +580,6 @@ class TestTempoCurrencyOffers < Minitest::Test
   # Cosigns a sponsored mainnet envelope and returns [fee token, tokens whose
   # balance was queried]. `explicit` passes a fee token directly to cosign.
   def select_fee_token(funded:, failing: [], fee_token: nil, allowed: nil, explicit: nil)
-    require "eth"
     require "rlp"
 
     intent = Mpp::Methods::Tempo::ChargeIntent.new

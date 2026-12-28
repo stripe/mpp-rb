@@ -371,7 +371,7 @@ This uses the current `mpp-tools` `main` vectors. To reproduce a particular CI r
 | Stripe | Yes | Yes |
 | EVM (`evm.charge`, x402 exact) | No | Yes |
 
-Tempo charge transaction construction is implemented directly in Ruby. Runtime dependency: `keccak` (Tempo attribution memos). Optional dependencies: `eth` (account signing, EIP-3009 recovery) and `rlp` (fee payer envelope).
+Tempo charge transaction construction is implemented directly in Ruby. Runtime dependency: `keccak` (Ethereum Keccak-256). Optional dependencies: `rbsecp256k1` 6.0.2 or later (account signing, EIP-3009 and proof signer recovery) and `rlp` (fee payer envelope).
 
 `Mpp.create` accepts a single `method:` (unchanged) or `methods:` to register several payment methods. `server.compose` presents every method as multiple `WWW-Authenticate` challenges; `evm.charge` also emits `PAYMENT-REQUIRED` and accepts `PAYMENT-SIGNATURE` when a facilitator is configured. The Ruby HTTP client does not yet sign EVM or x402 credentials.
 

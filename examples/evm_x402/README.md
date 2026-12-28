@@ -11,7 +11,7 @@ bundle install
 bundle exec ruby app.rb
 ```
 
-This example depends on `eth` → `rbsecp256k1`, which compiles libsecp256k1 with autotools. On macOS:
+This example depends on `rbsecp256k1`, which compiles libsecp256k1 with autotools. On macOS:
 
 ```sh
 brew install autoconf automake libtool

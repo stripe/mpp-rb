@@ -4,8 +4,6 @@ require "test_helper"
 
 class TestEvmAuthorization < Minitest::Test
   def test_challenge_hash_is_keccak_of_id_and_realm
-    skip "eth gem is not available" unless eth_available?
-
     challenge = Mpp::Challenge.create(
       secret_key: "secret",
       realm: "api.example.com",
@@ -16,7 +14,7 @@ class TestEvmAuthorization < Minitest::Test
     digest = Mpp::Methods::Evm::Authorization.challenge_hash(challenge)
 
     assert_match(/\A0x[a-f0-9]{64}\z/, digest)
-    expected = Eth::Util.keccak256("#{challenge.id}#{challenge.realm}")
+    expected = Mpp::Ethereum.keccak256("#{challenge.id}#{challenge.realm}")
     assert_equal "0x#{expected.unpack1("H*")}", digest
   end
 
@@ -24,19 +22,6 @@ class TestEvmAuthorization < Minitest::Test
     address = Mpp::Methods::Evm::Assets::BASE_USDC.address
     checksummed = Mpp::Methods::Evm::Authorization.checksum_address(address.downcase)
 
-    if eth_available?
-      assert_equal address, checksummed
-    else
-      assert_equal address.downcase, checksummed.downcase
-    end
-  end
-
-  private
-
-  def eth_available?
-    require "eth"
-    true
-  rescue LoadError
-    false
+    assert_equal address, checksummed
   end
 end

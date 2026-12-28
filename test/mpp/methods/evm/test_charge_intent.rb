@@ -372,6 +372,27 @@ class TestEvmCharge < Minitest::Test
     assert_equal [:validate, :broadcast], calls
   end
 
+  def test_signed_authorization_settles
+    stub_facilitator(transaction: "0xsettled")
+
+    _credential, receipt = @handler.charge(signed_credential.to_authorization, "0.01")
+
+    assert_equal "0xsettled", receipt.reference
+  end
+
+  def test_malformed_signatures_fail_verification
+    credential = signed_credential
+    signature = credential.payload["signature"]
+    [
+      "", "0x", signature[0..-2], "#{signature}00", "0x#{"zz" * 65}", "0x\xFF#{"0" * 129}"
+    ].each do |malformed|
+      assert_raises(Mpp::VerificationFailedError, malformed.inspect) do
+        @handler.charge(authorization_with_signature(credential, malformed), "0.01")
+      end
+    end
+    assert_not_requested :post, "#{FACILITATOR}/verify"
+  end
+
   def test_invalid_signature_stops_before_facilitator
     challenge, credential = native_credential
     Mpp::Methods::Evm::Authorization.stub(:recover, nil) do
@@ -405,6 +426,24 @@ class TestEvmCharge < Minitest::Test
       "nonce" => Mpp::Methods::Evm::Authorization.challenge_hash(challenge.to_echo)
     )
     [challenge, Mpp::Credential.new(challenge: challenge.to_echo, payload: payload)]
+  end
+
+  def signed_credential
+    account = Mpp::Methods::Tempo::Account.from_key("0x#{"11" * 32}")
+    challenge, credential = native_credential
+    payload = credential.payload.merge("from" => account.address)
+    hash = Mpp::Methods::Evm::Authorization.signing_hash(
+      authorization: @method.authorization, chain_id: @method.chain_id, currency: challenge.request["currency"],
+      from: payload["from"], to: payload["to"], value: payload["value"],
+      valid_after: payload["validAfter"], valid_before: payload["validBefore"], nonce: payload["nonce"]
+    )
+    credential.with(payload: payload.merge("signature" => "0x#{account.sign_hash(hash).unpack1("H*")}"))
+  end
+
+  # Edits the encoded JSON, because JSON.generate refuses the invalid UTF-8 a client can send.
+  def authorization_with_signature(credential, signature)
+    json = Base64.urlsafe_decode64(credential.to_authorization.delete_prefix("Payment "))
+    "Payment #{Base64.urlsafe_encode64(json.sub(credential.payload["signature"], signature.b))}"
   end
 
   def requirements_for(challenge)

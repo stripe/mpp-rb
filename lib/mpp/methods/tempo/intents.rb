@@ -668,7 +668,6 @@ module Mpp
         # Sponsorship checks, shared by validation and terminal signing. Only
         # select_funded (terminal signing) reads fee payer balances over RPC.
         def prepare_fee_payer_transaction(raw_tx, fee_token, request: nil, challenge: nil, select_funded: false)
-          require "eth"
           require "rlp"
 
           # Decode the 0x78 fee payer envelope
@@ -780,11 +779,10 @@ module Mpp
 
           # Verify sender signature
           sender_hash = tx_for_recovery.signature_hash
-          recovered = Eth::Signature.recover(sender_hash, "0x#{sender_sig.unpack1("H*")}")
-          recovered_addr = Eth::Util.public_key_to_address(recovered).to_s
+          recovered_addr = Ethereum.recover_address(sender_hash, sender_sig)
           envelope_addr = "0x#{sender_addr_bytes.unpack1("H*")}"
 
-          unless recovered_addr.downcase == envelope_addr.downcase
+          unless recovered_addr&.downcase == envelope_addr.downcase
             raise Mpp::VerificationError, "Sender address does not match recovered signer"
           end
 

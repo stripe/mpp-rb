@@ -4,8 +4,7 @@
 module Mpp
   module Methods
     module Tempo
-      # Wrapper around the eth gem for signing.
-      # Requires the `eth` gem to be installed.
+      # Signs with a Secp256k1::KeyPair. Requires the `rbsecp256k1` gem.
       class Account
         attr_reader :key
 
@@ -15,8 +14,7 @@ module Mpp
 
         # Load from hex private key (0x-prefixed).
         def self.from_key(private_key)
-          require "eth"
-          new(Eth::Key.new(priv: private_key.delete_prefix("0x")))
+          new(Ethereum.key_pair(private_key))
         end
 
         # Load from environment variable.
@@ -29,22 +27,19 @@ module Mpp
 
         # Get the account's Ethereum address (checksummed).
         def address
-          @key.address.to_s
+          Ethereum.public_key_to_address(@key.public_key)
         end
 
         # Get the private key as hex string.
         def private_key
-          "0x#{@key.private_hex}"
+          "0x#{@key.private_key.data.unpack1("H*")}"
         end
 
         # Sign a 32-byte hash, return 65-byte signature (r || s || v).
         def sign_hash(msg_hash)
           raise ArgumentError, "msg_hash must be 32 bytes, got #{msg_hash.bytesize}" unless msg_hash.bytesize == 32
 
-          sig = @key.sign(msg_hash)
-          # eth gem returns hex signature, parse r, s, v
-          sig_hex = sig.delete_prefix("0x")
-          [sig_hex].pack("H*")
+          Ethereum.sign(@key, msg_hash)
         end
       end
     end
