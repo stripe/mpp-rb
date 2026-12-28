@@ -1,7 +1,6 @@
 # typed: false
 # frozen_string_literal: true
 
-require "digest/keccak"
 require "securerandom"
 
 module Mpp
@@ -13,9 +12,8 @@ module Mpp
 
         module_function
 
-        # Ethereum Keccak-256. SHA3-256 is not a substitute (different padding).
         def keccak256(data)
-          Digest::Keccak.digest(data, 256)
+          Ethereum.keccak256(data)
         end
 
         # Compute TAG = keccak256("mpp")[0:4]

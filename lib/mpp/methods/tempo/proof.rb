@@ -27,8 +27,7 @@ module Mpp
         module_function
 
         def keccak256(data)
-          Kernel.require "eth"
-          Eth::Util.keccak256(data)
+          Ethereum.keccak256(data)
         end
 
         # Compute the EIP-712 domain separator.
@@ -76,8 +75,6 @@ module Mpp
 
         # Verify a proof credential signature (server-side).
         def verify(address:, chain_id:, challenge_id:, realm:, signature:)
-          Kernel.require "eth"
-
           hash = signing_hash(
             chain_id: chain_id,
             account: address,
@@ -141,16 +138,7 @@ module Mpp
         end
 
         def recover_address(hash, sig_bytes)
-          Kernel.require "eth"
-
-          return nil unless sig_bytes.bytesize == 65
-
-          sig_hex = "0x#{sig_bytes.unpack1("H*")}"
-          # Use raw ecrecover (not personal_recover which adds EIP-191 prefix)
-          recovered_key = Eth::Signature.recover(hash, sig_hex)
-          Eth::Util.public_key_to_address(recovered_key).to_s
-        rescue => _e
-          nil
+          Ethereum.recover_address(hash, sig_bytes)
         end
       end
     end

@@ -96,9 +96,7 @@ class TestTempoFeepayerExample < Minitest::Test
   private
 
   def raw_transaction_hash(raw_tx)
-    require "eth"
-
-    "0x#{Eth::Util.keccak256([raw_tx.delete_prefix("0x")].pack("H*")).unpack1("H*")}"
+    "0x#{Mpp::Ethereum.keccak256([raw_tx.delete_prefix("0x")].pack("H*")).unpack1("H*")}"
   end
 
   def receipt_for(memo)

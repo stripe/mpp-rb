@@ -12,10 +12,7 @@ module Mpp
         module_function
 
         def keccak256(data)
-          Kernel.require "eth"
-          Eth::Util.keccak256(data)
-        rescue Gem::LoadError
-          raise LoadError, "eth gem is not available"
+          Ethereum.keccak256(data)
         end
 
         def challenge_hash(challenge)
@@ -24,20 +21,7 @@ module Mpp
         end
 
         def checksum_address(address)
-          raw = address.to_s
-          hex = raw.delete_prefix("0x")
-          raise ArgumentError, "invalid address: #{address}" unless hex.match?(/\A[a-fA-F0-9]{40}\z/)
-
-          begin
-            hash = keccak256(hex.downcase).unpack1("H*")
-          rescue LoadError
-            return raw.start_with?("0x") ? raw : "0x#{hex}"
-          end
-
-          checksummed = hex.downcase.chars.each_with_index.map { |char, index|
-            (char.match?(/[a-f]/) && hash[index].to_i(16) >= 8) ? char.upcase : char
-          }.join
-          "0x#{checksummed}"
+          Ethereum.checksum_address(address)
         end
 
         def signing_hash(authorization:, chain_id:, currency:, from:, to:, value:, valid_after:, valid_before:, nonce:)
@@ -125,14 +109,11 @@ module Mpp
         end
 
         def recover_address(hash, signature)
-          Kernel.require "eth"
+          # Binary, because a regexp raises on invalid UTF-8 and clients control these bytes.
+          hex = signature.to_s.b.delete_prefix("0x")
+          return nil unless hex.match?(/\A[a-fA-F0-9]{130}\z/)
 
-          sig = signature.to_s
-          sig = "0x#{sig}" unless sig.start_with?("0x")
-          recovered_key = Eth::Signature.recover(hash, sig)
-          Eth::Util.public_key_to_address(recovered_key).to_s
-        rescue
-          nil
+          Ethereum.recover_address(hash, [hex].pack("H*"))
         end
       end
     end

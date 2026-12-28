@@ -42,18 +42,16 @@ module Mpp
           end
 
           def signature_hash
-            require_eth!
             require_rlp!
 
-            Eth::Util.keccak256([TYPE_ID].pack("C") + RLP.encode(signing_rlp_fields))
+            Ethereum.keccak256([TYPE_ID].pack("C") + RLP.encode(signing_rlp_fields))
           end
 
           # Hash for fee payer to sign.
           def fee_payer_signature_hash
-            require_eth!
             require_rlp!
 
-            Eth::Util.keccak256([FeePayer::TYPE_ID].pack("C") + RLP.encode(fee_payer_signing_rlp_fields))
+            Ethereum.keccak256([FeePayer::TYPE_ID].pack("C") + RLP.encode(fee_payer_signing_rlp_fields))
           end
 
           private
@@ -151,12 +149,6 @@ module Mpp
             return "".b if value.nil?
 
             Integer(value)
-          end
-
-          def require_eth!
-            Kernel.require "eth"
-          rescue LoadError
-            raise LoadError, "eth gem is required for Tempo transaction signing. Install with: gem install eth"
           end
 
           def require_rlp!
